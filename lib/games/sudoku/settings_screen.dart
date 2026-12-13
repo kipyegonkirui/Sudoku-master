@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_progress.dart';
 import 'app_screens.dart';
-import 'background_music.dart';
 import 'daily_reminders.dart';
+import 'music_service.dart';
 import 'sudoku_engine.dart';
 import 'sudoku_themes.dart';
 import 'theme_selection_screen.dart';
@@ -207,20 +207,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        secondary: const Icon(Icons.music_note_rounded, color: Color(0xFF42E5FF)),
-                        title: const Text('Background music', style: TextStyle(color: Colors.white)),
-                        value: s.music,
-                        onChanged: (v) {
-                          _update(() => s.music = v);
-                          BackgroundMusic.instance.setEnabled(v);
-                        },
-                      ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
                         secondary: const Icon(Icons.volume_up_rounded, color: Color(0xFF42E5FF)),
                         title: const Text('Sound effects', style: TextStyle(color: Colors.white)),
                         value: s.sound,
                         onChanged: (v) => _update(() => s.sound = v),
+                      ),
+                      ValueListenableBuilder<bool>(
+                        valueListenable: MusicService.instance.enabled,
+                        builder: (context, on, _) => SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          secondary: const Icon(Icons.music_note_rounded, color: Color(0xFF42E5FF)),
+                          title: const Text('Background music', style: TextStyle(color: Colors.white)),
+                          value: on,
+                          onChanged: (v) => MusicService.instance.setEnabled(v),
+                        ),
                       ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,

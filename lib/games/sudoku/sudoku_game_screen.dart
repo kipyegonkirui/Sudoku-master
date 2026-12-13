@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show FontFeature;
-import 'background_music.dart';
+import 'music_service.dart';
 import 'package:flutter/material.dart';
 import 'sudoku_engine.dart';
 import 'ad_service.dart';
@@ -854,11 +854,11 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
         actions: [
           IconButton(tooltip: 'Themes', icon: const Icon(Icons.palette_outlined), onPressed: _chooseTheme),
           ValueListenableBuilder<bool>(
-            valueListenable: BackgroundMusic.instance.enabledNotifier,
+            valueListenable: MusicService.instance.enabled,
             builder: (context, on, _) => IconButton(
               tooltip: 'Background music',
               icon: Icon(on ? Icons.volume_up : Icons.volume_off),
-              onPressed: () => BackgroundMusic.instance.toggle(),
+              onPressed: () => MusicService.instance.setEnabled(!on),
             ),
           ),
           IconButton(

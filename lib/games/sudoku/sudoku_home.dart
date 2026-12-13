@@ -172,8 +172,6 @@ class _SudokuHomeState extends State<SudokuHome> {
               // Compact branded header with real UI controls.
               Row(
                 children: [
-                  _NeonIconButton(icon: Icons.menu_rounded, onTap: () => _showInfo(context, 'Menu', 'More game options will be available here.')),
-                  const SizedBox(width: 6),
                   Expanded(
                     child: Center(child: Image.asset('assets/images/logo_sudoku.png', height: compact ? 76 : 88, fit: BoxFit.contain)),
                   ),
@@ -191,8 +189,7 @@ class _SudokuHomeState extends State<SudokuHome> {
                 onPressed: progress == null ? null : _openDaily,
               ),
               const SizedBox(height: 12),
-              const _HomeAdBannerSlot(),
-              const SizedBox(height: 16),
+              const SizedBox(height: 4),
               Row(
                 children: [
                   const Icon(Icons.sports_esports_rounded, color: Color(0xFF49DFFF), size: 22),
@@ -259,14 +256,6 @@ class _SudokuHomeState extends State<SudokuHome> {
         .then((_) => _loadProgress());
   }
 
-  void _showInfo(BuildContext context, String title, String message) {
-    showDialog<void>(context: context, builder: (ctx) => AlertDialog(
-      backgroundColor: const Color(0xFF101D48),
-      title: Text(title, style: const TextStyle(color: Colors.white)),
-      content: Text(message, style: const TextStyle(color: Color(0xFFD5E5FF))),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
-    ));
-  }
 
 }
 
@@ -475,42 +464,6 @@ class _DifficultyImage extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Image.asset(asset, fit: BoxFit.contain),
-      ),
-    );
-  }
-}
-
-
-/// Reserved banner space. Replace the child with an AdMob adaptive banner widget
-/// when ad units are configured; this slot prevents the home layout shifting.
-class _HomeAdBannerSlot extends StatelessWidget {
-  const _HomeAdBannerSlot();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 72,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [Color(0xFF101B48), Color(0xFF29115B)]),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF4A9BFF)),
-        boxShadow: const [BoxShadow(color: Color(0x332A9EFF), blurRadius: 8)],
-      ),
-      child: const Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.campaign_rounded, color: Color(0xFF58DFFF), size: 26),
-          SizedBox(width: 9),
-          Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('ADVERTISEMENT', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12, letterSpacing: 1)),
-              Text('Banner slot • Adaptive ad space', style: TextStyle(color: Color(0xFFB6CFFF), fontSize: 10)),
-            ],
-          ),
-        ],
       ),
     );
   }

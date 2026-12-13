@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'background_music.dart';
-import 'logo_animation.dart';
+
+import 'music_service.dart';
 import 'sudoku_home.dart';
 
-/// Loading screen: the owl slides in, the logo bounces in, Sudoku digits drift
-/// around it, and a gold progress bar fills with a star. Tips rotate, then the
-/// screen fades into the home screen.
+/// Loading screen: the owl floats in, the wordmark pops up, and nine Sudoku
+/// tiles (1 to 9) light up gold one by one. Then it fades into the home screen.
+/// The layout is sized from the screen, so it cannot overflow on small phones.
 class SudokuSplash extends StatefulWidget {
   const SudokuSplash({super.key});
 
@@ -17,71 +17,47 @@ class SudokuSplash extends StatefulWidget {
 }
 
 class _SudokuSplashState extends State<SudokuSplash> with TickerProviderStateMixin {
-  static const _tips = [
-    'Tip: Use hints wisely to keep your streak alive!',
-    'Tip: Tap a number to see every square where it matches.',
-    'Tip: Check the "left" count to plan your next move.',
-    'Tip: Finishing a row, column or box lights it up.',
-    'Tip: Undo cannot reverse a hint, so think first.',
-  ];
+  static const _navyTop = Color(0xFF16348F);
+  static const _navyBottom = Color(0xFF0B1F5E);
+  static const _gold = Color(0xFFFFC21A);
 
-  // Digits that drift around the logo: (digit, x fraction, y fraction, phase).
-  static const _digits = [
-    (5, 0.08, 0.16, 0.0),
-    (3, 0.82, 0.12, 1.3),
-    (7, 0.10, 0.36, 2.1),
-    (1, 0.84, 0.34, 3.4),
-    (9, 0.46, 0.03, 4.2),
-    (4, 0.70, 0.40, 5.0),
-  ];
-
-  late final AnimationController _owlIn = AnimationController(
+  late final AnimationController _intro = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: const Duration(milliseconds: 1100),
   )..forward();
 
-  late final AnimationController _logoIn = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1000),
-  );
-
-  // Repeats forever: drives the owl's squash, and the digits' drift.
+  // Repeats: gentle owl bob.
   late final AnimationController _idle = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 3),
-  )..repeat();
+    duration: const Duration(milliseconds: 2400),
+  )..repeat(reverse: true);
 
-  late final AnimationController _progress = AnimationController(
+  // 0 -> 1 over the loading time; drives the tiles.
+  late final AnimationController _load = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 3200),
+    duration: const Duration(milliseconds: 2900),
   );
-
-  Timer? _tipTimer;
-  int _tip = 0;
 
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(milliseconds: 200), () {
-      if (mounted) _logoIn.forward();
+    // Start the background music (it respects the saved Music setting).
+    unawaited(MusicService.instance.init());
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (mounted) _load.forward();
     });
-    _progress.forward();
-    BackgroundMusic.instance.start();
-    _progress.addStatusListener((status) {
-      if (status == AnimationStatus.completed) _goHome();
-    });
-    _tipTimer = Timer.periodic(const Duration(milliseconds: 2600), (_) {
-      if (mounted) setState(() => _tip = (_tip + 1) % _tips.length);
+    _load.addStatusListener((s) {
+      if (s == AnimationStatus.completed) {
+        Future.delayed(const Duration(milliseconds: 250), _goHome);
+      }
     });
   }
 
   @override
   void dispose() {
-    _tipTimer?.cancel();
-    _owlIn.dispose();
-    _logoIn.dispose();
+    _intro.dispose();
     _idle.dispose();
-    _progress.dispose();
+    _load.dispose();
     super.dispose();
   }
 
@@ -89,9 +65,9 @@ class _SudokuSplashState extends State<SudokuSplash> with TickerProviderStateMix
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 600),
-        pageBuilder: (_, _, _) => const SudokuHome(),
-        transitionsBuilder: (_, animation, _, child) =>
+        transitionDuration: const Duration(milliseconds: 500),
+        pageBuilder: (_, __, ___) => const SudokuHome(),
+        transitionsBuilder: (_, animation, __, child) =>
             FadeTransition(opacity: animation, child: child),
       ),
     );
@@ -100,231 +76,133 @@ class _SudokuSplashState extends State<SudokuSplash> with TickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF2F8BFF),
-      body: LayoutBuilder(
-        builder: (context, c) {
-          final w = c.maxWidth;
-          final h = c.maxHeight;
-          final logoW = w * 0.80;
-          final owlH = h * 0.30;
-          final owlW = owlH * (680 / 914);
-
-          return Stack(
-            children: [
-              // Sky gradient, matching the artwork's blue.
-              const Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0xFF2F8BFF), Color(0xFFB7E3FF), Color(0xFF2A56C6)],
-                      stops: [0.0, 0.55, 1.0],
-                    ),
-                  ),
-                ),
-              ),
-
-              // Floating Sudoku digits around the logo.
-              for (final d in _digits)
-                Positioned(
-                  left: d.$2 * w,
-                  top: d.$3 * h,
-                  child: AnimatedBuilder(
-                    animation: _idle,
+      backgroundColor: _navyBottom,
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [_navyTop, _navyBottom],
+          ),
+        ),
+        child: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, c) {
+              final w = c.maxWidth;
+              final h = c.maxHeight;
+              // Owl never takes more than 40% of the height or 70% of the width.
+              final owl = min(h * 0.40, w * 0.70);
+              final wordW = min(w * 0.72, h * 0.30 * (1200 / 560));
+              final tile = min((w - 48) / 9 - 6, 34.0);
+              return Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  AnimatedBuilder(
+                    animation: Listenable.merge([_intro, _idle]),
                     builder: (context, child) {
-                      final a = _idle.value * 2 * pi + d.$4;
-                      return Transform.translate(
-                        offset: Offset(sin(a) * 10, cos(a) * 8),
-                        child: Opacity(opacity: 0.45 + 0.35 * sin(a).abs(), child: child),
+                      final t = Curves.easeOutBack.transform(_intro.value.clamp(0.0, 1.0));
+                      final bob = sin(_idle.value * pi) * 6;
+                      return Opacity(
+                        opacity: _intro.value.clamp(0.0, 1.0),
+                        child: Transform.translate(
+                          offset: Offset(0, (1 - t) * 40 - bob),
+                          child: child,
+                        ),
                       );
                     },
-                    child: Text(
-                      '${d.$1}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 26,
-                        fontWeight: FontWeight.w900,
-                        shadows: [Shadow(color: Color(0xFF0D47A1), blurRadius: 10)],
-                      ),
+                    child: Image.asset(
+                      'assets/images/app_icon_foreground.png',
+                      width: owl,
+                      height: owl,
+                      fit: BoxFit.contain,
                     ),
                   ),
-                ),
-
-              // Logo: bounces in from 60% scale.
-              Positioned(
-                top: h * 0.07,
-                left: (w - logoW) / 2,
-                width: logoW,
-                child: AnimatedBuilder(
-                  animation: _logoIn,
-                  builder: (context, child) => Transform.scale(
-                    scale: 0.6 + 0.4 * Curves.elasticOut.transform(_logoIn.value),
-                    child: child,
+                  SizedBox(height: h * 0.01),
+                  AnimatedBuilder(
+                    animation: _intro,
+                    builder: (context, child) {
+                      final t = Curves.elasticOut.transform(
+                        ((_intro.value - 0.3) / 0.7).clamp(0.0, 1.0),
+                      );
+                      return Opacity(
+                        opacity: ((_intro.value - 0.3) / 0.4).clamp(0.0, 1.0),
+                        child: Transform.scale(scale: 0.7 + 0.3 * t, child: child),
+                      );
+                    },
+                    child: Image.asset(
+                      'assets/images/jua_sudoku_wordmark.png',
+                      width: wordW,
+                      fit: BoxFit.contain,
+                    ),
                   ),
-                  child: const JuaLogoAnimation(),
-                ),
-              ),
-
-              // Owl: slides in from the left, then gives a short squash
-              // every few seconds (a stand-in for a blink).
-              Positioned(
-                top: h * 0.42,
-                left: w * 0.02,
-                width: owlW,
-                child: AnimatedBuilder(
-                  animation: Listenable.merge([_owlIn, _idle]),
-                  builder: (context, child) {
-                    final slide = Curves.easeOutBack.transform(_owlIn.value);
-                    final t = _idle.value;
-                    final squash = (t > 0.90 && t < 1.0) ? sin((t - 0.90) / 0.10 * pi) : 0.0;
-                    return Opacity(
-                      opacity: _owlIn.value.clamp(0.0, 1.0),
-                      child: Transform.translate(
-                        offset: Offset(-(owlW + w * 0.02) * (1 - slide), 0),
-                        child: Transform.scale(scaleY: 1 - 0.06 * squash, child: child),
-                      ),
-                    );
-                  },
-                  child: Image.asset('assets/images/owl_mascot_transparent.png'),
-                ),
-              ),
-
-              // Bottom panel: loading text, progress bar and tips.
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: _panel(MediaQuery.paddingOf(context).bottom),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  // Height follows the content, so tips never overflow on small screens.
-  Widget _panel(double bottomInset) {
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.fromLTRB(24, 20, 24, 16 + bottomInset),
-      decoration: const BoxDecoration(
-        color: Color(0xE6101E4A),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            'Loading your game...',
-            style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700),
+                  SizedBox(height: h * 0.035),
+                  AnimatedBuilder(
+                    animation: _load,
+                    builder: (context, _) => Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (var i = 0; i < 9; i++)
+                          _Tile(
+                            digit: i + 1,
+                            size: tile,
+                            lit: _load.value * 9 >= i + 0.5,
+                          ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: h * 0.02),
+                  const Text(
+                    'Loading...',
+                    style: TextStyle(
+                      color: Color(0xFFB9C8FF),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 14),
-          AnimatedBuilder(
-            animation: _progress,
-            builder: (context, _) => _ProgressBar(value: _progress.value),
-          ),
-          const SizedBox(height: 8),
-          AnimatedBuilder(
-            animation: _progress,
-            builder: (context, _) => Text(
-              '${(_progress.value * 100).round()}%',
-              style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-          ),
-          const SizedBox(height: 12),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 400),
-            child: _TipCard(key: ValueKey(_tip), text: _tips[_tip]),
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _ProgressBar extends StatelessWidget {
-  final double value;
-  const _ProgressBar({required this.value});
+class _Tile extends StatelessWidget {
+  final int digit;
+  final double size;
+  final bool lit;
+  const _Tile({required this.digit, required this.size, required this.lit});
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, c) {
-        final w = c.maxWidth;
-        final fill = w * value;
-        return SizedBox(
-          height: 30,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1B2F7A),
-                  borderRadius: BorderRadius.circular(15),
-                  border: Border.all(color: const Color(0xFF5C7CFA)),
-                ),
-              ),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(15),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    width: fill,
-                    height: 30,
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(colors: [Color(0xFFFFD54F), Color(0xFFFFB300)]),
-                    ),
-                  ),
-                ),
-              ),
-              // Glowing star riding the end of the bar.
-              Positioned(
-                left: (fill - 20).clamp(0.0, w - 40),
-                top: -6,
-                child: const Icon(
-                  Icons.star,
-                  color: Colors.amberAccent,
-                  size: 40,
-                  shadows: [Shadow(color: Colors.amber, blurRadius: 18)],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _TipCard extends StatelessWidget {
-  final String text;
-  const _TipCard({super.key, required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+      width: size,
+      height: size,
+      margin: const EdgeInsets.symmetric(horizontal: 3),
+      alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(16),
+        color: lit ? _SudokuSplashState._gold : const Color(0xFF1B3A9E),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: lit ? const Color(0xFFFFE28A) : const Color(0xFF3F63D6),
+          width: 1.5,
+        ),
+        boxShadow: lit
+            ? const [BoxShadow(color: Color(0x88FFC21A), blurRadius: 12)]
+            : const [],
       ),
-      child: Row(
-        children: [
-          const Icon(Icons.lightbulb, color: Color(0xFFFFB300), size: 28),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              text,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Color(0xFF1B2F7A),
-                fontWeight: FontWeight.w600,
-                fontSize: 14,
-              ),
-            ),
-          ),
-        ],
+      child: Text(
+        '$digit',
+        style: TextStyle(
+          color: lit ? const Color(0xFF0B1F5E) : const Color(0xFF8FA6F0),
+          fontSize: size * 0.55,
+          fontWeight: FontWeight.w900,
+        ),
       ),
     );
   }
