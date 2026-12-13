@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:test/test.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import '../lib/games/sudoku/sudoku_engine.dart';
 
