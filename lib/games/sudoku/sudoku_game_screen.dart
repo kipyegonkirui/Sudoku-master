@@ -1,22 +1,46 @@
+import 'dart:async';
+import 'dart:ui' show FontFeature;
+import 'background_music.dart';
 import 'package:flutter/material.dart';
 import 'sudoku_engine.dart';
+import 'ad_service.dart';
+import 'app_progress.dart';
 import 'sudoku_feedback.dart';
 import 'sudoku_hints.dart';
+import 'sudoku_themes.dart';
+import 'theme_selection_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class SudokuGameScreen extends StatefulWidget {
   final SudokuDifficulty difficulty;
-  const SudokuGameScreen({super.key, required this.difficulty});
+  /// Set for the daily puzzle: same puzzle every time, no 'New' option.
+  final SudokuPuzzle? fixedPuzzle;
+  final String? title;
+  /// Called once when solved. True if a hint was used.
+  final void Function(bool usedHint)? onSolved;
+
+  const SudokuGameScreen({
+    super.key,
+    required this.difficulty,
+    this.fixedPuzzle,
+    this.title,
+    this.onSolved,
+  });
 
   @override
   State<SudokuGameScreen> createState() => _SudokuGameScreenState();
 }
 
 class _SudokuGameScreenState extends State<SudokuGameScreen>
-    with SingleTickerProviderStateMixin {
-  static const int maxMistakes = 3;
+    with TickerProviderStateMixin, WidgetsBindingObserver {
+  int _maxMistakes = 3;
+  bool _unlimited = false;
+  bool _recorded = false;
+  bool _notesEnabled = true;
+  bool _notesMode = false;
+  final Map<(int, int), Set<int>> _notes = {};
   static const int maxHints = 3;
   static const double _bigSize = 96;
-  static const Color _sweepColor = Color(0xFFC5DDF8);
   static const TextStyle _flightStyle = TextStyle(
     fontSize: _bigSize,
     fontWeight: FontWeight.w900,
@@ -27,6 +51,7 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
     ],
   );
 
+  SudokuThemeData _theme = SudokuThemes.all.first;
   final _engine = SudokuEngine();
   final _feedback = SudokuFeedback();
   late SudokuPuzzle _puzzle;
@@ -41,10 +66,56 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
   bool _lost = false;
   final List<List<List<int>>> _history = [];
 
+  // ---- timer ----
+  final Stopwatch _clock = Stopwatch();
+  final ValueNotifier<int> _seconds = ValueNotifier<int>(0);
+  Timer? _ticker;
+  int _finalSeconds = 0;
+
+  void _startClock() {
+    _ticker?.cancel();
+    if (_won || _lost) return;
+    _clock.start();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      _seconds.value = _clock.elapsed.inSeconds;
+    });
+  }
+
+  void _pauseClock() {
+    _clock.stop();
+    _ticker?.cancel();
+    _seconds.value = _clock.elapsed.inSeconds;
+  }
+
+  void _resetClock() {
+    _ticker?.cancel();
+    _clock
+      ..stop()
+      ..reset();
+    _seconds.value = 0;
+    _finalSeconds = 0;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _startClock();
+    } else {
+      _pauseClock();
+    }
+  }
+
+
   late final AnimationController _flight = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1100),
   );
+  late final AnimationController _celebration = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 950),
+  );
+  String _celebrationText = '';
+  bool _showCelebration = false;
   bool _flying = false;
   int _flR = 0;
   int _flC = 0;
@@ -53,27 +124,61 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadTheme();
     _flight.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
+      if (status == AnimationStatus.completed && mounted) {
         setState(() => _flying = false);
       }
     });
+    _celebration.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted) {
+        setState(() => _showCelebration = false);
+      }
+    });
     _newGame();
+    _startClock();
+    _loadSettings();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _ticker?.cancel();
+    _seconds.dispose();
     _flight.dispose();
+    _celebration.dispose();
+    _feedback.dispose();
     super.dispose();
   }
 
+
+  Future<void> _loadTheme() async {
+    final prefs = await SharedPreferences.getInstance();
+    final id = prefs.getString('sudoku_theme_id') ?? 'classic';
+    if (mounted) setState(() => _theme = SudokuThemes.byId(id));
+  }
+
+  Future<void> _chooseTheme() async {
+    final chosen = await Navigator.push<SudokuThemeData>(context, MaterialPageRoute(builder: (_) => ThemeSelectionScreen(selected: _theme)));
+    if (chosen == null || !mounted) return;
+    setState(() => _theme = chosen);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('sudoku_theme_id', chosen.id);
+  }
+
+  bool get _isDaily => widget.fixedPuzzle != null;
+
   String get _title {
+    if (widget.title != null) return widget.title!;
     final name = widget.difficulty.name;
     return '${name[0].toUpperCase()}${name.substring(1)}';
   }
 
-  void _newGame() {
-    _puzzle = _engine.generate(widget.difficulty);
+  void _newGame({bool samePuzzle = false}) {
+    if (!samePuzzle) {
+      _puzzle = widget.fixedPuzzle ?? _engine.generate(widget.difficulty);
+    }
     _grid = [for (final r in _puzzle.puzzle) List<int>.from(r)];
     _selRow = null;
     _selCol = null;
@@ -85,7 +190,30 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
     _lost = false;
     _history.clear();
     _flying = false;
+    _showCelebration = false;
+    _celebrationText = '';
     _flight.reset();
+    _celebration.reset();
+    _recorded = false;
+    _notes.clear();
+    _notesMode = false;
+    _resetClock();
+    if (mounted) _startClock();
+  }
+
+  // ---- counting ----
+
+  /// Index n (1 to 9) holds how many of that number are still to place.
+  /// Only correct placements count, so a wrong entry doesn't use up a number.
+  List<int> _remainingCounts() {
+    final remaining = List<int>.filled(10, 9);
+    for (var r = 0; r < 9; r++) {
+      for (var c = 0; c < 9; c++) {
+        final v = _grid[r][c];
+        if (v != 0 && v == _puzzle.solution[r][c]) remaining[v]--;
+      }
+    }
+    return remaining;
   }
 
   // ---- unit helpers (row, column, box) ----
@@ -107,19 +235,50 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
         (p) => _grid[p.$1][p.$2] == _puzzle.solution[p.$1][p.$2],
       );
 
-  /// Lights the squares of a completed line one after another, then fades
-  /// each one back to its normal colour.
   void _sweepUnit(List<(int, int)> cells) {
     for (var i = 0; i < cells.length; i++) {
       final p = cells[i];
-      Future.delayed(Duration(milliseconds: i * 45), () {
+      Future.delayed(Duration(milliseconds: i * 35), () {
         if (!mounted) return;
         setState(() => _sweep.add(p));
-        Future.delayed(const Duration(milliseconds: 700), () {
+        Future.delayed(const Duration(milliseconds: 650), () {
           if (mounted) setState(() => _sweep.remove(p));
         });
       });
     }
+  }
+
+  void _celebrateUnit(List<List<(int, int)>> completedUnits) {
+    final allCells = <(int, int)>{};
+    for (final unit in completedUnits) {
+      allCells.addAll(unit);
+    }
+    _sweepUnit(allCells.toList());
+    final labels = <String>[];
+    for (final unit in completedUnits) {
+      final first = unit.first;
+      if (unit.every((p) => p.$1 == first.$1)) {
+        labels.add('Row complete!');
+      } else if (unit.every((p) => p.$2 == first.$2)) {
+        labels.add('Column complete!');
+      } else {
+        labels.add('Box complete!');
+      }
+    }
+    setState(() {
+      _celebrationText = labels.toSet().join('  •  ');
+      _showCelebration = true;
+    });
+    _celebration.forward(from: 0);
+    _feedback.unitComplete();
+  }
+
+  void _celebrateWin() {
+    setState(() {
+      _celebrationText = 'Puzzle solved!';
+      _showCelebration = true;
+    });
+    _celebration.forward(from: 0);
   }
 
   // ---- actions ----
@@ -131,6 +290,22 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
     if (_puzzle.puzzle[r][c] != 0) return; // pre-filled cells can't change
     if (_hinted.contains((r, c))) return; // hinted cells are permanent
 
+    // Notes mode: pencil numbers into an empty square instead of placing them.
+    if (_notesMode) {
+      if (value != 0 && _grid[r][c] == 0) {
+        setState(() {
+          final set = _notes.putIfAbsent((r, c), () => <int>{});
+          if (!set.remove(value)) set.add(value);
+          if (set.isEmpty) _notes.remove((r, c));
+        });
+      } else if (value == 0) {
+        setState(() => _notes.remove((r, c)));
+      }
+      return;
+    }
+    if (value != 0 && _grid[r][c] == value) return; // same number again: not a new move, no extra mistake
+    if (value != 0 && _remainingCounts()[value] <= 0) return; // used up
+
     final units = _unitsContaining(r, c);
     final wasDone = [for (final u in units) _unitDone(u)];
     final wrongEntry = value != 0 && value != _puzzle.solution[r][c];
@@ -138,32 +313,59 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
     setState(() {
       _history.add([for (final row in _grid) List<int>.from(row)]);
       _grid[r][c] = value;
+      _notes.remove((r, c));
       if (wrongEntry) {
         _mistakes++;
-        if (_mistakes >= maxMistakes) _lost = true;
+        if (_mistakes >= _maxMistakes) _lost = true;
       }
       if (_engine.isComplete(_grid, _puzzle.solution)) _won = true;
     });
+    if (_won || _lost) {
+      _pauseClock();
+      _finalSeconds = _clock.elapsed.inSeconds;
+    }
 
     if (value != 0) {
       if (wrongEntry) {
         _feedback.mistake();
       } else if (_won) {
+        _feedback.correct();
         _feedback.win();
+        _celebrateWin();
       } else {
         _feedback.correct();
-        var completedAny = false;
+        final completed = <List<(int, int)>>[];
         for (var i = 0; i < units.length; i++) {
-          if (!wasDone[i] && _unitDone(units[i])) {
-            completedAny = true;
-            _sweepUnit(units[i]);
-          }
+          if (!wasDone[i] && _unitDone(units[i])) completed.add(units[i]);
         }
-        if (completedAny) _feedback.unitComplete();
+        if (completed.isNotEmpty) _celebrateUnit(completed);
       }
     }
 
     _showEndIfNeeded();
+  }
+
+  Future<void> _buyHint() async {
+    if (_won || _lost || _flying) return;
+    final p = await AppProgress.load();
+    if (!mounted) return;
+    if (p.coins < hintPrice) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('A hint costs $hintPrice coins and you have ${p.coins}. Win puzzles to earn more.'),
+      ));
+      return;
+    }
+    final ok = await _confirm(
+      title: 'Buy a hint?',
+      message: 'Spend $hintPrice coins for one more hint. You have ${p.coins} coins.',
+      yes: 'Buy ($hintPrice)',
+      no: 'Not now',
+    );
+    if (!ok || !mounted) return;
+    _startClock();
+    if (!await p.spendCoins(hintPrice, 'Bought a hint')) return;
+    setState(() => _hintsLeft = 1);
+    _hint();
   }
 
   void _hint() {
@@ -175,6 +377,7 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
       _hintsLeft--;
       _grid[hint.row][hint.col] = hint.value;
       _hinted.add((hint.row, hint.col));
+      _notes.remove((hint.row, hint.col));
       _history.clear(); // a hint can't be undone, and undo can't pass it
       _selRow = hint.row;
       _selCol = hint.col;
@@ -188,6 +391,7 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
     _flight.forward(from: 0);
     if (_won) {
       _feedback.win();
+      _celebrateWin();
     } else {
       _feedback.hint();
     }
@@ -206,27 +410,221 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
     setState(() => _grid = _history.removeLast());
   }
 
-  void _showEndIfNeeded() {
-    if (_lost) {
-      _showEndDialog(
-        title: 'Out of mistakes',
-        message: 'You made $maxMistakes mistakes. Try another puzzle?',
-      );
-    } else if (_won) {
-      _showEndDialog(
-        title: 'Solved!',
-        message: 'Well done. You finished with $_mistakes mistake(s).',
-      );
-    }
-  }
+  /// True once the player has put something on the board and the game is not over.
+  bool get _inProgress =>
+      !_won && !_lost && (_history.isNotEmpty || _notes.isNotEmpty);
 
-  void _showEndDialog({required String title, required String message}) {
-    showDialog(
+  Future<bool> _confirm({
+    required String title,
+    required String message,
+    required String yes,
+    String no = 'Keep playing',
+  }) async {
+    _pauseClock();
+    final ok = await showDialog<bool>(
       context: context,
-      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: Text(title),
         content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(no)),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(yes)),
+        ],
+      ),
+    );
+    if (mounted && !(ok ?? false)) _startClock();
+    return ok ?? false;
+  }
+
+  Future<void> _askRestart() async {
+    if (_flying) return;
+    if (!_inProgress) {
+      setState(() => _newGame(samePuzzle: true));
+      return;
+    }
+    if (await _confirm(
+      title: 'Restart this puzzle?',
+      message: 'All your numbers and notes on this board will be cleared.',
+      yes: 'Restart',
+    )) {
+      if (mounted) setState(() => _newGame(samePuzzle: true));
+    }
+  }
+
+  Future<void> _askNewGame() async {
+    if (_flying) return;
+    if (!_inProgress ||
+        await _confirm(
+          title: 'Start a new puzzle?',
+          message: 'Your current progress will be lost.',
+          yes: 'New puzzle',
+        )) {
+      if (mounted) setState(_newGame);
+    }
+  }
+
+  Future<void> _askExit() async {
+    if (await _confirm(
+      title: 'Leave this game?',
+      message: 'Your progress on this puzzle will be lost.',
+      yes: 'Leave',
+      no: 'Stay',
+    )) {
+      if (mounted) Navigator.of(context).pop();
+    }
+  }
+
+  void _showEndIfNeeded() {
+    if (_lost) {
+      _record(won: false);
+      _showEndDialog(
+        title: 'Out of mistakes',
+        message: 'You made $_maxMistakes mistakes. Try another puzzle?',
+      );
+    } else if (_won) {
+      // Let the board's win animation finish before opening the result dialog.
+      Future.delayed(const Duration(milliseconds: 1050), () async {
+        if (!mounted || !_won) return;
+        final before = (await AppProgress.load()).bestSeconds(widget.difficulty);
+        await _record(won: true);
+        if (!mounted) return;
+        widget.onSolved?.call(_hinted.isNotEmpty);
+        final noHints = _hinted.isEmpty;
+        final newBest = noHints && _finalSeconds > 0 && (before == null || _finalSeconds < before);
+        final time = formatPlayTime(_finalSeconds);
+        final reward = AppProgress.coinsFor(
+          difficulty: widget.difficulty,
+          hints: _hinted.length,
+          isDaily: _isDaily,
+          unlimited: _unlimited,
+        );
+        final adReady = await rewardedAds.isReady();
+        if (!mounted) return;
+        _showEndDialog(
+          reward: reward,
+          adReady: adReady,
+          title: newBest ? 'New best time!' : 'Solved!',
+          message: 'Time: $time\n'
+              '${newBest ? 'Your fastest ${widget.difficulty.name} win without hints.\n' : (noHints && before != null ? 'Best: ${formatPlayTime(before)}\n' : '')}'
+              'Mistakes: $_mistakes',
+        );
+      });
+    }
+  }
+
+  Future<void> _loadSettings() async {
+    final s = await AppSettings.load();
+    if (!mounted) return;
+    setState(() {
+      _unlimited = s.mistakeLimit == 0;
+      _maxMistakes = _unlimited ? 1 << 30 : s.mistakeLimit;
+      _notesEnabled = s.notesEnabled;
+    });
+    _feedback.soundOn = s.sound;
+    _feedback.vibrationOn = s.vibration;
+  }
+
+  /// Saves the finished game and shows any achievement it unlocked.
+  Future<void> _record({required bool won}) async {
+    if (_recorded) return;
+    _recorded = true;
+    final progress = await AppProgress.load();
+    final unlocked = await progress.recordResult(
+      difficulty: widget.difficulty,
+      won: won,
+      hints: _hinted.length,
+      mistakes: _mistakes,
+      isDaily: _isDaily,
+      seconds: _finalSeconds,
+      unlimited: _unlimited,
+    );
+    if (!mounted || unlocked.isEmpty) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Achievement unlocked: ${unlocked.map((a) => a.title).join(', ')}'),
+      duration: const Duration(seconds: 4),
+    ));
+  }
+
+  /// Shows the pencilled numbers for an empty square as a 3x3 mini grid.
+  Widget _noteGrid(Set<int> notes) => Padding(
+        padding: const EdgeInsets.all(1),
+        child: GridView.count(
+          crossAxisCount: 3,
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            for (var n = 1; n <= 9; n++)
+              Center(
+                child: Text(
+                  notes.contains(n) ? '$n' : '',
+                  style: const TextStyle(fontSize: 9, color: Colors.black54, height: 1),
+                ),
+              ),
+          ],
+        ),
+      );
+
+  void _showEndDialog({
+    required String title,
+    required String message,
+    int reward = 0,
+    bool adReady = false,
+  }) {
+    var tripled = false;
+    var watching = false;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setDialog) => AlertDialog(
+        title: Text(title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(message),
+            if (reward > 0) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Icon(Icons.monetization_on_rounded, color: Color(0xFFFFB300)),
+                  const SizedBox(width: 6),
+                  Text(
+                    tripled ? '+${reward * 3} coins (x3)' : '+$reward coins',
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ),
+              if (_unlimited)
+                const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Text('Unlimited mode pays half coins. Pick 3 or 5 mistakes in Settings for full rewards.',
+                      style: TextStyle(fontSize: 12)),
+                ),
+              if (adReady && !tripled) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2E7D32)),
+                    onPressed: watching
+                        ? null
+                        : () async {
+                            setDialog(() => watching = true);
+                            final earned = await rewardedAds.show();
+                            if (earned) {
+                              final p = await AppProgress.load();
+                              await p.addBonus(reward * 2, 'Watched an ad (x3 reward)');
+                              tripled = true;
+                            }
+                            setDialog(() => watching = false);
+                          },
+                    icon: const Icon(Icons.play_circle_fill_rounded),
+                    label: Text('Watch an ad: x3 (+${reward * 2} more)'),
+                  ),
+                ),
+              ],
+            ],
+          ],
+        ),
         actions: [
           TextButton(
             onPressed: () {
@@ -235,21 +633,29 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
             },
             child: const Text('Menu'),
           ),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              setState(_newGame);
-            },
-            child: const Text('New game'),
-          ),
+          if (!_isDaily)
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                setState(_newGame);
+              },
+              child: const Text('New game'),
+            ),
+          if (_isDaily && _lost)
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                setState(_newGame);
+              },
+              child: const Text('Try again'),
+            ),
         ],
-      ),
+      )),
     );
   }
 
   // ---- widgets ----
 
-  /// The big blue number that pops up, then flies into its square.
   Widget _hintOverlay(double side) {
     final cell = side / 9;
     final target = Offset((_flC + 0.5) * cell, (_flR + 0.5) * cell);
@@ -294,6 +700,60 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
     );
   }
 
+  Widget _celebrationOverlay() {
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: AnimatedBuilder(
+          animation: _celebration,
+          builder: (context, _) {
+            final t = _celebration.value;
+            final opacity = 1 - ((t - 0.72) / 0.28).clamp(0.0, 1.0);
+            final scale = 0.75 + (0.25 * Curves.easeOutBack.transform(
+              (t / 0.28).clamp(0.0, 1.0),
+            ));
+            return Align(
+              alignment: Alignment.topCenter,
+              child: Opacity(
+                opacity: opacity,
+                child: Transform.scale(
+                  scale: scale,
+                  child: Container(
+                    margin: const EdgeInsets.only(top: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18, vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF1976D2), Color(0xFF673AB7)],
+                      ),
+                      borderRadius: BorderRadius.circular(24),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x663F51B5),
+                          blurRadius: 18,
+                          spreadRadius: 2,
+                        ),
+                      ],
+                    ),
+                    child: Text(
+                      _celebrationText,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   Widget _cell(int r, int c) {
     final scheme = Theme.of(context).colorScheme;
     final given = _puzzle.puzzle[r][c] != 0;
@@ -302,21 +762,28 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
     final selected = r == _selRow && c == _selCol;
     final wrong = value != 0 && value != _puzzle.solution[r][c];
     final conflict = value != 0 && _engine.conflicts(_grid, r, c, value);
+    final selectedValue =
+        _selRow == null ? 0 : _grid[_selRow!][_selCol!];
+    final sameAsSelected =
+        selectedValue != 0 && value == selectedValue && !selected;
 
-    Color bg = Colors.white;
-    if (hinted) {
-      bg = const Color(0xFFC8E6C9);
-    } else if (selected) {
-      bg = scheme.primaryContainer;
+    // Priority: selected > sweep > hinted > same number > wrong/conflict.
+    Color bg = _theme.board;
+    if (selected) {
+      bg = _theme.selected;
     } else if (_sweep.contains((r, c))) {
-      bg = _sweepColor;
+      bg = _theme.selected;
+    } else if (hinted) {
+      bg = const Color(0xFFC8E6C9);
+    } else if (sameAsSelected) {
+      bg = _theme.highlight;
     } else if (wrong || conflict) {
       bg = scheme.errorContainer;
     }
 
-    Color textColor = scheme.primary;
+    Color textColor = _theme.playerNumber;
     if (given) {
-      textColor = Colors.black;
+      textColor = _theme.givenNumber;
     } else if (hinted) {
       textColor = const Color(0xFF1B5E20);
     }
@@ -325,10 +792,13 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
     final text = (value == 0 || flyingHere) ? '' : '$value';
 
     return GestureDetector(
-      onTap: () => setState(() {
-        _selRow = r;
-        _selCol = c;
-      }),
+      onTap: () {
+        _feedback.tap();
+        setState(() {
+          _selRow = r;
+          _selCol = c;
+        });
+      },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 250),
         decoration: BoxDecoration(
@@ -336,16 +806,18 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
           border: Border(
             right: BorderSide(
               width: (c == 2 || c == 5) ? 2 : 0.5,
-              color: Colors.black54,
+              color: _theme.grid,
             ),
             bottom: BorderSide(
               width: (r == 2 || r == 5) ? 2 : 0.5,
-              color: Colors.black54,
+              color: _theme.grid,
             ),
           ),
         ),
         alignment: Alignment.center,
-        child: Text(
+        child: (value == 0 && (_notes[(r, c)] ?? const <int>{}).isNotEmpty)
+            ? _noteGrid(_notes[(r, c)]!)
+            : Text(
           text,
           style: TextStyle(
             fontSize: 24,
@@ -363,18 +835,31 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
         ? 'Solved!'
         : _lost
             ? 'Out of mistakes'
-            : 'Mistakes: $_mistakes / $maxMistakes';
+            : (_unlimited ? 'Mistakes: $_mistakes' : 'Mistakes: $_mistakes / $_maxMistakes');
     final canHint = _hintsLeft > 0 && !_won && !_lost && !_flying;
+    final remaining = _remainingCounts();
+    final canType = !_won && !_lost && !_flying;
 
-    return Scaffold(
+    return PopScope(
+      canPop: !_inProgress,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _askExit();
+      },
+      child: Scaffold(
+      backgroundColor: _theme.background,
       appBar: AppBar(
+        backgroundColor: _theme.header,
+        foregroundColor: _theme.headerText,
         title: Text(_title),
         actions: [
-          IconButton(
-            tooltip: 'Sound',
-            icon: Icon(_feedback.soundOn ? Icons.volume_up : Icons.volume_off),
-            onPressed: () =>
-                setState(() => _feedback.soundOn = !_feedback.soundOn),
+          IconButton(tooltip: 'Themes', icon: const Icon(Icons.palette_outlined), onPressed: _chooseTheme),
+          ValueListenableBuilder<bool>(
+            valueListenable: BackgroundMusic.instance.enabledNotifier,
+            builder: (context, on, _) => IconButton(
+              tooltip: 'Background music',
+              icon: Icon(on ? Icons.volume_up : Icons.volume_off),
+              onPressed: () => BackgroundMusic.instance.toggle(),
+            ),
           ),
           IconButton(
             tooltip: 'Vibration',
@@ -387,7 +872,29 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
           ),
         ],
       ),
-      body: SafeArea(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Gradient base, used if the scene image is missing.
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [_theme.bgTop, _theme.bgBottom],
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+              ),
+            ),
+          ),
+          // Scenic background for this theme (assets/images/bg_<id>.jpg).
+          Image.asset(
+            'assets/images/bg_${_theme.id}.jpg',
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          ),
+          // Soft tint so the board and numbers stay readable.
+          ColoredBox(color: _theme.background.withValues(alpha: 0.2)),
+          SafeArea(
         child: Column(
           children: [
             Padding(
@@ -395,11 +902,30 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(status, style: const TextStyle(fontSize: 16)),
-                  OutlinedButton.icon(
-                    onPressed: canHint ? _hint : null,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(child: Text(status, style: const TextStyle(fontSize: 16), overflow: TextOverflow.ellipsis)),
+                        const SizedBox(width: 10),
+                        const Icon(Icons.timer_outlined, size: 18),
+                        const SizedBox(width: 3),
+                        ValueListenableBuilder<int>(
+                          valueListenable: _seconds,
+                          builder: (_, v, _) => Text(
+                            formatPlayTime(v),
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: _theme.accent, foregroundColor: Colors.white),
+                    onPressed: canHint
+                        ? _hint
+                        : (_hintsLeft == 0 && !_won && !_lost && !_flying ? _buyHint : null),
                     icon: const Icon(Icons.lightbulb_outline),
-                    label: Text('Hint ($_hintsLeft)'),
+                    label: Text(_hintsLeft > 0 ? 'Hint ($_hintsLeft)' : 'Hint · $hintPrice coins'),
                   ),
                 ],
               ),
@@ -409,7 +935,9 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
               child: Container(
                 margin: const EdgeInsets.symmetric(horizontal: 8),
                 decoration: BoxDecoration(
-                  border: Border.all(color: Colors.black87, width: 2),
+                  color: _theme.board,
+                  border: Border.all(color: _theme.strongGrid, width: 2),
+                  boxShadow: [BoxShadow(color: _theme.accent.withValues(alpha: 0.35), blurRadius: 18, spreadRadius: 1)],
                 ),
                 child: LayoutBuilder(
                   builder: (context, box) {
@@ -432,6 +960,7 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
                           ),
                         ),
                         if (_flying) _hintOverlay(side),
+                        if (_showCelebration) _celebrationOverlay(),
                       ],
                     );
                   },
@@ -446,38 +975,155 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
               children: [
                 for (var n = 1; n <= 9; n++)
                   SizedBox(
-                    width: 40,
-                    height: 44,
-                    child: FilledButton.tonal(
-                      style: FilledButton.styleFrom(padding: EdgeInsets.zero),
-                      onPressed: () => _enter(n),
-                      child: Text('$n', style: const TextStyle(fontSize: 18)),
+                    width: 44,
+                    height: 52,
+                    child: _GlossyKey(
+                      theme: _theme,
+                      onPressed: (canType && remaining[n] > 0)
+                          ? () => _enter(n)
+                          : null,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            '$n',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            '${remaining[n]} left',
+                            style: const TextStyle(fontSize: 10),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
               ],
             ),
             const SizedBox(height: 12),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                OutlinedButton.icon(
-                  onPressed: () => _enter(0),
-                  icon: const Icon(Icons.backspace_outlined),
-                  label: const Text('Erase'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _undo,
-                  icon: const Icon(Icons.undo),
-                  label: const Text('Undo'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => setState(_newGame),
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('New'),
-                ),
+                _ActionBtn(theme: _theme, icon: Icons.backspace_outlined, label: 'Erase', onPressed: () => _enter(0)),
+                _ActionBtn(theme: _theme, icon: Icons.undo, label: 'Undo', onPressed: _undo),
+                if (_notesEnabled)
+                  _ActionBtn(
+                    theme: _theme,
+                    icon: Icons.edit_rounded,
+                    label: _notesMode ? 'Notes on' : 'Notes',
+                    active: _notesMode,
+                    onPressed: () => setState(() => _notesMode = !_notesMode),
+                  ),
+                _ActionBtn(theme: _theme, icon: Icons.restart_alt, label: 'Restart', onPressed: _askRestart),
+                if (!_isDaily)
+                  _ActionBtn(theme: _theme, icon: Icons.refresh, label: 'New', onPressed: _askNewGame),
               ],
             ),
           ],
+        ),
+      ),
+        ],
+      ),
+    ),
+    );
+  }
+}
+
+/// A number key with a glossy gradient, soft shadow and press effect.
+class _GlossyKey extends StatelessWidget {
+  final SudokuThemeData theme;
+  final VoidCallback? onPressed;
+  final Widget child;
+
+  const _GlossyKey({required this.theme, required this.onPressed, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    final top = Color.lerp(theme.keypad, Colors.white, 0.45)!;
+    final bottom = Color.lerp(theme.keypad, theme.accent, 0.12)!;
+    return Opacity(
+      opacity: enabled ? 1 : 0.4,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          gradient: LinearGradient(
+            colors: [top, bottom],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+          ),
+          border: Border.all(color: theme.accent.withValues(alpha: 0.6)),
+          boxShadow: [
+            BoxShadow(
+              color: theme.accent.withValues(alpha: 0.3),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: onPressed,
+            child: DefaultTextStyle.merge(
+              style: TextStyle(color: theme.playerNumber),
+              child: Center(child: child),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Compact action button: icon over label, shares the row width equally so five
+/// buttons fit on a narrow phone without overflowing.
+class _ActionBtn extends StatelessWidget {
+  final SudokuThemeData theme;
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+  final bool active;
+
+  const _ActionBtn({
+    required this.theme,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.active = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: active ? theme.accent : theme.keypad,
+            foregroundColor: active ? Colors.white : theme.buttonText,
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+            minimumSize: const Size(0, 52),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: theme.accent.withValues(alpha: 0.8)),
+            ),
+          ),
+          onPressed: onPressed,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 20),
+              const SizedBox(height: 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label, style: const TextStyle(fontSize: 12), maxLines: 1),
+              ),
+            ],
+          ),
         ),
       ),
     );

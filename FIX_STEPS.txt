@@ -1,0 +1,30 @@
+JUA SUDOKU - SPLASH + APP ICON FIX
+
+WHAT WAS WRONG
+1. Android 12+ ignores the splash image you configured. With no android_12 settings it
+   drew the default launcher icon, which is still the Flutter logo.
+2. The app icon itself is still the default Flutter icon.
+3. The app name under the icon was "sudoku_app".
+4. The in-app loading page could show the logo late on its first frame.
+
+FILES (merge into the project root, replace when asked)
+  pubspec.yaml                                      (splash + icon settings added)
+  android/app/src/main/AndroidManifest.xml          (app name -> Jua Sudoku)
+  lib/games/sudoku/sudoku_splash.dart               (pictures preloaded)
+  assets/icon/splash_android12.png                  (new, Android 12+ splash icon)
+  assets/icon/app_icon.png                          (new, 1024 app icon)
+  assets/icon/app_icon_foreground.png               (new, adaptive icon foreground)
+
+RUN
+  flutter clean
+  flutter pub get
+  dart run flutter_native_splash:create
+  dart run flutter_launcher_icons
+  flutter run
+
+Then UNINSTALL the old app from the phone first (Android caches splash and icon).
+
+NOTES
+- Your logo and owl PNGs were already clean. They are not changed.
+- The package id is still com.gtech.sudoku_app. It cannot be changed after the first
+  Play upload, so change it now if you want another one.

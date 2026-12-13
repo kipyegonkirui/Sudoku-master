@@ -1,0 +1,52 @@
+JUA SUDOKU - LOGO / SPLASH FIX
+
+WHAT WAS WRONG
+jua_sudoku_logo_transparent.png and owl_mascot_transparent.png had a grey-and-white
+checkerboard baked into the pixels (about 60% of each image was opaque "fake transparency").
+On a blue splash it shows as speckles around the logo. These files are now cleaned,
+and the same file names are reused so every place that already loads them is fixed.
+
+STEP 1 - copy files (merge into the project root, replace when asked)
+  assets/images/jua_sudoku_logo_transparent.png   (cleaned, REPLACES old file)
+  assets/images/owl_mascot_transparent.png        (cleaned, REPLACES old file)
+  assets/images/splash_logo.png                   (new, Android 11 and older)
+  assets/images/splash_android12.png              (new, Android 12 and newer)
+  lib/screens/jua_loading_screen.dart             (new, in-app loading page)
+
+STEP 2 - pubspec.yaml: replace your whole flutter_native_splash: block with this
+(keep it at the top level, same indent as "flutter:" and "dev_dependencies:")
+
+flutter_native_splash:
+  color: "#2F8BFF"
+  color_dark: "#2F8BFF"
+  image: assets/images/splash_logo.png
+  android_gravity: center
+  android: true
+  ios: false
+  android_12:
+    color: "#2F8BFF"
+    color_dark: "#2F8BFF"
+    image: assets/images/splash_android12.png
+
+Make sure assets: still lists   - assets/images/
+
+STEP 3 - generate the native splash (this rewrites the Android splash files)
+  flutter clean
+  flutter pub get
+  dart run flutter_native_splash:create
+  flutter run
+
+STEP 4 - delete leftovers from the earlier zip
+  android/app/src/main/res/drawable-nodpi/splash_icon.png
+(The tool rewrites values-v31/styles.xml and values-night-v31/styles.xml itself.)
+
+STEP 5 - show the loading page in the app
+  import 'screens/jua_loading_screen.dart';
+  Use  const JuaLoadingScreen()  as your first screen while data loads, then replace it.
+  With real progress:  JuaLoadingScreen(progress: 0.6)
+
+NOTES
+- Android 12+ always draws the splash icon inside a circle, so the logo cannot fill the
+  screen there. It is already as large as the circle allows. The big artwork lives on
+  the in-app loading page, which uses the same blue so there is no flash between them.
+- Uninstall the old app from the phone before testing, because Android caches splash art.

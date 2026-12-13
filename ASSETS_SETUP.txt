@@ -1,0 +1,23 @@
+SUDOKU HOME SCREEN UPDATE - ASSETS + REVISED HOME WIDGET
+
+Contents include the assets supplied by the user and an updated sudoku_home.dart.
+The existing layout is retained and the logo/mascot sizes are reduced to make
+the top area more balanced. A reserved 76 dp banner slot is placed between the
+Daily Puzzle card and Practice section. It is currently a placeholder only, not
+a live ad. Replace _HomeAdBannerSlot with an AdMob adaptive banner widget after
+creating AdMob app/ad-unit IDs and adding the Google Mobile Ads package.
+
+Assets retained: logo, owl mascot, Easy/Medium/Hard cards, Daily Challenge,
+Statistics, Achievements and Exit button.
+
+Installation:
+1. Copy assets/images into your project assets/images (merge/overwrite if prompted).
+2. Replace lib/games/sudoku/sudoku_home.dart with the included updated source.
+3. Ensure pubspec.yaml includes under flutter:
+   uses-material-design: true
+   assets:
+     - assets/images/
+4. flutter pub get
+5. flutter run (full restart)
+
+The source has not been compiled or device-tested in this environment.

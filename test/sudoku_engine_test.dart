@@ -1,8 +1,7 @@
 import 'dart:math';
 
-import 'package:test/test.dart';
-
-import '../lib/games/sudoku/sudoku_engine.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sudoku_app/games/sudoku/sudoku_engine.dart';
 
 bool _isValidSolution(List<List<int>> g) {
   bool unitOk(Iterable<int> values) =>
@@ -58,7 +57,6 @@ void main() {
         final engine = SudokuEngine(rng: Random(11));
         final result = engine.generate(difficulty);
         final clues = _clues(result.puzzle);
-        // Uniqueness can stop removal early, so allow some slack above target.
         expect(clues, greaterThanOrEqualTo(difficulty.targetClues));
         expect(clues, lessThanOrEqualTo(difficulty.targetClues + 8));
       });
@@ -87,7 +85,7 @@ void main() {
   group('conflicts', () {
     final engine = SudokuEngine(rng: Random(0));
     final grid = List.generate(9, (_) => List.filled(9, 0));
-    grid[0][0] = 5; // row 0, col 0, box 0
+    grid[0][0] = 5;
 
     test('same row conflicts', () {
       expect(engine.conflicts(grid, 0, 8, 5), isTrue);

@@ -1,0 +1,28 @@
+JUA SUDOKU - 8 SELECTABLE THEMES UPDATE
+
+What's included:
+- Classic (default), Lavender Dream, Ocean Breeze, Forest Calm, Sunset Glow,
+  Midnight, Candy Pop, and Minimal Zen themes.
+- Theme chooser with live miniature board previews.
+- Theme choice saved on device using SharedPreferences.
+- Theme picker available from the home menu and gameplay app bar (palette icon).
+- Theme updates puzzle background, board/cell colors, grid, selected cell,
+  player-entered numbers, keypad and accent colors. Puzzle/game logic unchanged.
+- theme_collection_reference.png is a visual concept reference only; the app
+  theme selector is rendered using Flutter widgets, not this generated image.
+
+Install:
+1. Back up your current project folder.
+2. Replace the files from this package into your project, or use this package
+   as the updated project copy.
+3. In PowerShell at the project root run:
+      flutter pub get
+      flutter analyze
+      flutter run
+
+Dependency added: shared_preferences ^2.5.3
+Theme id is stored under: sudoku_theme_id
+
+Unlocks are NOT implemented yet: all 8 themes are available from the start.
+This is intentionally the first version of theme selection; achievement/coin
+unlock rules can be added in a later phase.

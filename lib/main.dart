@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'games/sudoku/sudoku_home.dart';
+import 'games/sudoku/sudoku_splash.dart';
 
 void main() => runApp(const SudokuApp());
 
@@ -15,7 +15,7 @@ class SudokuApp extends StatelessWidget {
         colorSchemeSeed: const Color(0xFF3949AB),
         useMaterial3: true,
       ),
-      home: const SudokuHome(),
+      home: const SudokuSplash(),
     );
   }
 }

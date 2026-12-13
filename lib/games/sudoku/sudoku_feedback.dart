@@ -1,42 +1,62 @@
+import 'dart:async';
+
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 
-/// Central place for game feedback. Vibration works now. Sound effects are
-/// placeholders, to be connected to an audio player later.
+/// One place for Sudoku sound and haptic feedback.
+/// Sound files are stored in assets/audio/.
 class SudokuFeedback {
   bool soundOn = true;
   bool vibrationOn = true;
 
+  final AudioPlayer _player = AudioPlayer();
+
+  void tap() {
+    _haptic(HapticFeedback.selectionClick);
+  }
+
   void correct() {
     _haptic(HapticFeedback.lightImpact);
-    _sound('correct');
+    _sound('correct.wav');
   }
 
   void mistake() {
-    _haptic(HapticFeedback.heavyImpact);
-    _sound('mistake');
+    _haptic(HapticFeedback.vibrate);
+    _sound('mistake.wav');
   }
 
   void unitComplete() {
     _haptic(HapticFeedback.mediumImpact);
-    _sound('unit_complete');
+    _sound('unit_complete.wav');
   }
 
   void hint() {
     _haptic(HapticFeedback.selectionClick);
-    _sound('hint');
+    _sound('hint.wav');
   }
 
   void win() {
     _haptic(HapticFeedback.heavyImpact);
-    _sound('win');
+    _sound('win.wav');
   }
 
   void _haptic(Future<void> Function() effect) {
-    if (vibrationOn) effect();
+    if (vibrationOn) unawaited(effect());
   }
 
-  void _sound(String name) {
+  void _sound(String fileName) {
     if (!soundOn) return;
-    // TODO: play assets/audio/$name.mp3 once the audio package is added.
+    unawaited(_play(fileName));
   }
+
+  Future<void> _play(String fileName) async {
+    try {
+      await _player.stop();
+      await _player.play(AssetSource('audio/$fileName'));
+    } catch (_) {
+      // Keep gameplay working if an audio asset is unavailable on a device.
+    }
+  }
+
+  Future<void> dispose() => _player.dispose();
 }
