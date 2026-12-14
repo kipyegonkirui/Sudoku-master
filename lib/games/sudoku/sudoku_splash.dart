@@ -6,10 +6,10 @@ import 'package:flutter/material.dart';
 import 'music_service.dart';
 import 'sudoku_home.dart';
 
-/// Loading screen.
+/// Launch animation.
 ///
-/// The owl logo bounces in over the scenery, stars twinkle and the bar fills,
-/// then it fades into the home screen. Tap to skip.
+/// The name plate springs up, the owl rises from behind it, the ribbon unfurls,
+/// a shine sweeps across and the logo zooms into the home screen. Tap to skip.
 class SudokuSplash extends StatefulWidget {
   const SudokuSplash({super.key});
 
@@ -17,15 +17,20 @@ class SudokuSplash extends StatefulWidget {
   State<SudokuSplash> createState() => _SudokuSplashState();
 }
 
-const _navy = Color(0xFF0A2E7A);
 const _background = AssetImage('assets/images/launch_background.jpg');
-const _logo = AssetImage('assets/images/launch_logo.png');
+const _owl = AssetImage('assets/images/launch_owl.png');
+const _title = AssetImage('assets/images/launch_title.png');
+const _ribbon = AssetImage('assets/images/launch_ribbon.png');
+
+// Size of each logo layer. All three stack exactly on top of each other.
+const _logoWidth = 741.0;
+const _logoHeight = 893.0;
 
 class _SudokuSplashState extends State<SudokuSplash>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 3000),
+    duration: const Duration(milliseconds: 3200),
   )..addStatusListener((s) {
       if (s == AnimationStatus.completed) _finish();
     });
@@ -39,12 +44,13 @@ class _SudokuSplashState extends State<SudokuSplash>
     _started = true;
     // Start the background music (it respects the saved Music setting).
     unawaited(MusicService.instance.init());
-    precacheImage(_background, context);
-    precacheImage(_logo, context);
+    for (final image in [_background, _owl, _title, _ribbon]) {
+      precacheImage(image, context);
+    }
     if (MediaQuery.of(context).disableAnimations) {
       // Reduce motion: show the finished logo briefly, without movement.
-      _c.value = 0.9;
-      Future<void>.delayed(const Duration(milliseconds: 600), _finish);
+      _c.value = 0.85;
+      Future<void>.delayed(const Duration(milliseconds: 700), _finish);
     } else {
       _c.forward();
     }
@@ -55,7 +61,7 @@ class _SudokuSplashState extends State<SudokuSplash>
     _finished = true;
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 300),
+        transitionDuration: const Duration(milliseconds: 350),
         pageBuilder: (_, _, _) => const SudokuHome(),
         transitionsBuilder: (_, a, _, child) =>
             FadeTransition(opacity: a, child: child),
@@ -81,141 +87,175 @@ class _SudokuSplashState extends State<SudokuSplash>
         onTap: _finish,
         child: AnimatedBuilder(
           animation: _c,
-          builder: (context, _) => Stack(
-            fit: StackFit.expand,
-            children: [
-              Transform.scale(
-                scale: 1 + 0.06 * _c.value,
-                child: const Image(
-                  image: _background,
-                  fit: BoxFit.cover,
-                  alignment: Alignment.bottomCenter,
+          builder: (context, _) {
+            final exit = _seg(0.9, 1, Curves.easeInCubic);
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Transform.scale(
+                  scale: 1 + 0.08 * _c.value,
+                  child: const Image(
+                    image: _background,
+                    fit: BoxFit.cover,
+                    alignment: Alignment.bottomCenter,
+                  ),
                 ),
-              ),
-              SafeArea(
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final width = math.min(
-                      math.min(box.maxWidth * 0.9, box.maxHeight * 0.52),
-                      460.0,
-                    );
-                    return Column(
-                      children: [
-                        const Spacer(flex: 2),
-                        _animatedLogo(width),
-                        const Spacer(),
-                        _progress(width * 0.82),
-                        const Spacer(flex: 2),
-                        _tip(width),
-                        const SizedBox(height: 20),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _animatedLogo(double width) {
-    final enter = _seg(0.04, 0.34, Curves.easeOutBack);
-    final bob = math.sin(_c.value * math.pi * 4) * width * 0.012;
-
-    return SizedBox(
-      width: width,
-      height: width * 893 / 741,
-      child: Opacity(
-        opacity: _seg(0.04, 0.16),
-        child: Transform.translate(
-          offset: Offset(0, bob),
-          child: Transform.scale(
-            scale: 0.3 + 0.7 * enter,
-            child: CustomPaint(
-              foregroundPainter: _StarsPainter(
-                time: _c.value,
-                visible: _seg(0.3, 0.4),
-              ),
-              child: const Image(image: _logo, fit: BoxFit.contain),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _progress(double width) {
-    final value = _seg(0.15, 0.92, Curves.easeInOut);
-    const label = TextStyle(
-      color: _navy,
-      fontSize: 16,
-      fontWeight: FontWeight.w900,
-      shadows: [Shadow(color: Colors.white, blurRadius: 8)],
-    );
-
-    return Opacity(
-      opacity: _seg(0.12, 0.25),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('Loading your game...', style: label),
-          const SizedBox(height: 8),
-          Container(
-            width: width,
-            height: 22,
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: _navy,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.white, width: 2),
-            ),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: FractionallySizedBox(
-                widthFactor: value,
-                heightFactor: 1,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFFFFE082), Color(0xFFFFB300)],
+                SafeArea(
+                  child: Align(
+                    alignment: const Alignment(0, -0.35),
+                    child: FractionallySizedBox(
+                      widthFactor: 0.92,
+                      heightFactor: 0.75,
+                      child: Opacity(
+                        opacity: 1 - exit,
+                        child: Transform.scale(
+                          scale: 1 + 0.7 * exit,
+                          child: FittedBox(child: _logo()),
+                        ),
+                      ),
                     ),
                   ),
                 ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _logo() {
+    final plate = _seg(0.04, 0.26, Curves.easeOutBack);
+    // No overshoot here: the owl must not lift off the plate that hides it.
+    final rise = _seg(0.24, 0.46, Curves.easeOutCubic);
+    final ribbon = _seg(0.46, 0.62, Curves.easeOutBack);
+    final shine = _seg(0.64, 0.84, Curves.easeInOut);
+
+    final layers = SizedBox(
+      width: _logoWidth,
+      height: _logoHeight,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Opacity(
+            opacity: _seg(0.24, 0.28),
+            child: Transform.translate(
+              offset: Offset(0, (1 - rise) * 320),
+              // Hidden below the plate while it rises.
+              child: ClipRect(
+                clipper: _AboveLine(540 - (1 - rise) * 320),
+                child: const Image(image: _owl),
               ),
             ),
           ),
-          const SizedBox(height: 4),
-          Text('${(value * 100).round()}%', style: label),
+          Transform.scale(
+            scale: plate,
+            alignment: const Alignment(0, 0.35),
+            child: const Image(image: _title),
+          ),
+          Opacity(
+            opacity: _seg(0.46, 0.5),
+            child: Transform.scale(
+              scaleX: 0.2 + 0.8 * ribbon,
+              alignment: const Alignment(0, 0.82),
+              child: const Image(image: _ribbon),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return SizedBox(
+      width: _logoWidth,
+      height: _logoHeight,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _RaysPainter(spin: _c.value, fade: _seg(0.1, 0.4)),
+            ),
+          ),
+          // A band of light that sweeps across the logo only.
+          ShaderMask(
+            blendMode: BlendMode.srcATop,
+            shaderCallback: (bounds) {
+              final x = -0.3 + 1.6 * shine;
+              return LinearGradient(
+                begin: const Alignment(-1, -0.4),
+                end: const Alignment(1, 0.4),
+                colors: const [
+                  Color(0x00FFFFFF),
+                  Color(0xB3FFFFFF),
+                  Color(0x00FFFFFF),
+                ],
+                stops: [
+                  (x - 0.12).clamp(0.0, 1.0),
+                  x.clamp(0.0, 1.0),
+                  (x + 0.12).clamp(0.0, 1.0),
+                ],
+              ).createShader(bounds);
+            },
+            child: layers,
+          ),
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _StarsPainter(time: _c.value, visible: _seg(0.5, 0.6)),
+            ),
+          ),
         ],
       ),
     );
   }
+}
 
-  Widget _tip(double width) {
-    return Opacity(
-      opacity: _seg(0.3, 0.45),
-      child: Container(
-        width: width,
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.92),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: const Text(
-          'Tip: use hints wisely to keep your streak alive!',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: _navy,
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-    );
+/// Keeps only the part of a layer above [y].
+class _AboveLine extends CustomClipper<Rect> {
+  _AboveLine(this.y);
+
+  final double y;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(0, -size.height, size.width, y);
+
+  @override
+  bool shouldReclip(_AboveLine old) => old.y != y;
+}
+
+class _RaysPainter extends CustomPainter {
+  _RaysPainter({required this.spin, required this.fade});
+
+  final double spin;
+  final double fade;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height * 0.45);
+    final r = size.width * 0.75;
+    final paint = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          const Color(0xFFFFF3B0).withValues(alpha: 0.75 * fade),
+          const Color(0x00FFF3B0),
+        ],
+      ).createShader(Rect.fromCircle(center: c, radius: r));
+    const rays = 14;
+    for (var i = 0; i < rays; i++) {
+      final a = spin * math.pi / 3 + i * 2 * math.pi / rays;
+      final b = a + math.pi / rays;
+      canvas.drawPath(
+        Path()
+          ..moveTo(c.dx, c.dy)
+          ..lineTo(c.dx + r * math.cos(a), c.dy + r * math.sin(a))
+          ..lineTo(c.dx + r * math.cos(b), c.dy + r * math.sin(b))
+          ..close(),
+        paint,
+      );
+    }
   }
+
+  @override
+  bool shouldRepaint(_RaysPainter old) => old.spin != spin || old.fade != fade;
 }
 
 /// Small four-point stars twinkling around the logo.
@@ -239,7 +279,7 @@ class _StarsPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     for (final (x, y, phase) in _spots) {
       final k = math.max(0.0, math.sin((time * 2 + phase) * 2 * math.pi));
-      final r = size.width * 0.045 * k * visible;
+      final r = size.width * 0.05 * k * visible;
       if (r <= 0) continue;
       final c = Offset(size.width * x, size.height * y);
       final path = Path()..moveTo(c.dx, c.dy - r);
