@@ -8,8 +8,8 @@ import 'sudoku_home.dart';
 
 /// Launch animation.
 ///
-/// The logo settles in on a calm backdrop, then the numbers of a 3x3 box pop in
-/// one by one while the app opens. Tap to skip.
+/// The logo settles in on a calm backdrop, then letter tiles drop in one by one
+/// to spell JUA SUDOKU while the app opens. Tap to skip.
 class SudokuSplash extends StatefulWidget {
   const SudokuSplash({super.key});
 
@@ -20,10 +20,6 @@ class SudokuSplash extends StatefulWidget {
 const _art = AssetImage('assets/images/launch_art.webp');
 const _backdrop = Color(0xFF011E5A); // Matches the edges of the logo art.
 const _gold = Color(0xFFFFC21A);
-
-// A valid box, and the order in which its cells appear (diagonal sweep).
-const _numbers = [5, 3, 7, 6, 1, 9, 8, 2, 4];
-const _order = [0, 1, 3, 2, 4, 6, 5, 7, 8];
 
 class _SudokuSplashState extends State<SudokuSplash>
     with SingleTickerProviderStateMixin {
@@ -101,7 +97,7 @@ class _SudokuSplashState extends State<SudokuSplash>
                         ),
                       ),
                       SizedBox(height: box.maxHeight * 0.05),
-                      _grid(math.min(logo * 0.4, box.maxHeight * 0.22)),
+                      _word(math.min(logo * 0.92, box.maxWidth - 24)),
                     ],
                   );
                 },
@@ -113,48 +109,60 @@ class _SudokuSplashState extends State<SudokuSplash>
     );
   }
 
-  Widget _grid(double side) {
-    final gap = side * 0.04;
-    final cell = (side - 2 * gap) / 3;
-    return Opacity(
-      opacity: _seg(0.1, 0.25),
-      child: SizedBox.square(
-        dimension: side,
-        child: Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [for (var i = 0; i < 9; i++) _cell(i, cell)],
-        ),
+  Widget _word(double width) {
+    final gap = width * 0.015;
+    // Six tiles of SUDOKU fill the width. Rounding down avoids overflow.
+    final size = ((width - 5 * gap) / 6).floorToDouble();
+
+    Widget row(String word, int first, Color tile) => Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (var i = 0; i < word.length; i++) ...[
+              if (i > 0) SizedBox(width: gap),
+              _tile(word[i], first + i, size, tile),
+            ],
+          ],
+        );
+
+    return Semantics(
+      label: 'JUA Sudoku',
+      excludeSemantics: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          row('JUA', 0, _gold),
+          SizedBox(height: gap * 2),
+          row('SUDOKU', 3, Colors.white),
+        ],
       ),
     );
   }
 
-  Widget _cell(int i, double size) {
-    final start = 0.24 + _order[i] * 0.065;
-    final pop = _seg(start, start + 0.14, Curves.easeOutBack);
-    // The last cell turns gold: loading is done.
-    final last = i == 8 ? _seg(0.8, 0.88) : 0.0;
+  Widget _tile(String letter, int index, double size, Color color) {
+    final start = 0.2 + index * 0.065;
+    final drop = _seg(start, start + 0.18, Curves.bounceOut);
 
-    return Container(
-      // Rounding down keeps three cells on every row.
-      width: size.floorToDouble(),
-      height: size.floorToDouble(),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: Color.lerp(Colors.white.withValues(alpha: 0.12), _gold, last),
-        borderRadius: BorderRadius.circular(size * 0.2),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
-      ),
-      child: Transform.scale(
-        scale: pop,
-        child: Text(
-          '${_numbers[i]}',
-          textScaler: TextScaler.noScaling,
-          style: TextStyle(
-            color: Color.lerp(Colors.white, _backdrop, last),
-            fontSize: size * 0.6,
-            fontWeight: FontWeight.w900,
-            height: 1,
+    return Opacity(
+      opacity: _seg(start, start + 0.03),
+      child: Transform.translate(
+        offset: Offset(0, (drop - 1) * size * 3),
+        child: Container(
+          width: size,
+          height: size,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(size * 0.2),
+          ),
+          child: Text(
+            letter,
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+              color: _backdrop,
+              fontSize: size * 0.66,
+              fontWeight: FontWeight.w900,
+              height: 1,
+            ),
           ),
         ),
       ),
