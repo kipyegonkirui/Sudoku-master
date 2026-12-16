@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'sudoku_engine.dart';
 import 'ad_service.dart';
 import 'app_progress.dart';
+import 'rate_prompt.dart';
 import 'sudoku_feedback.dart';
 import 'sudoku_hints.dart';
 import 'sudoku_themes.dart';
@@ -694,11 +695,13 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
         ),
         actions: [
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               final solved = _won;
+              final asked = solved && await maybeAskForRating(context);
+              if (!mounted || !ctx.mounted) return;
               Navigator.pop(ctx);
               Navigator.pop(context);
-              if (solved) unawaited(showAdAfterPuzzle());
+              if (solved && !asked) unawaited(showAdAfterPuzzle());
             },
             child: const Text('Menu'),
           ),
@@ -706,8 +709,10 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
             FilledButton(
               onPressed: () async {
                 final solved = _won;
+                final asked = solved && await maybeAskForRating(context);
+                if (!mounted || !ctx.mounted) return;
                 Navigator.pop(ctx);
-                if (solved) await showAdAfterPuzzle();
+                if (solved && !asked) await showAdAfterPuzzle();
                 if (mounted) setState(_newGame);
               },
               child: const Text('New game'),

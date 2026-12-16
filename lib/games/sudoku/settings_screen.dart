@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'app_progress.dart';
 import 'app_screens.dart';
 import 'daily_reminders.dart';
 import 'music_service.dart';
+import 'policy_links.dart';
 import 'sudoku_engine.dart';
 import 'sudoku_themes.dart';
 import 'theme_selection_screen.dart';
@@ -233,6 +235,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 _section('About'),
+                NeonCard(
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.privacy_tip_rounded, color: Color(0xFF42E5FF)),
+                    title: const Text('Privacy policy', style: TextStyle(color: Colors.white)),
+                    trailing: const Icon(Icons.open_in_new_rounded, color: Colors.white70),
+                    onTap: () => launchUrl(Uri.parse(privacyPolicyUrl), mode: LaunchMode.externalApplication),
+                  ),
+                ),
                 NeonCard(
                   child: ListTile(
                     contentPadding: EdgeInsets.zero,

@@ -55,17 +55,71 @@ const Duration _minGapBetweenInterstitials = Duration(minutes: 2);
 // Starting the SDK
 // ---------------------------------------------------------------------------
 
-/// Starts AdMob and begins loading the first ads. Never throws: if ads fail the
-/// game simply carries on without them.
+bool _adsStarted = false;
+
+/// Asks for ad consent where the law requires it (Europe, UK), then starts
+/// AdMob and begins loading the first ads. Never throws: if ads fail the game
+/// simply carries on without them.
 Future<void> initAds() async {
   try {
-    await MobileAds.instance.initialize();
-    rewardedAds = _AdMobRewarded.instance;
-    _AdMobRewarded.instance.load();
-    _Interstitials.instance.load();
+    await _gatherConsent();
+    if (await ConsentInformation.instance.canRequestAds()) await _startAds();
   } catch (e) {
     debugPrint('Ads unavailable: $e');
   }
+}
+
+Future<void> _startAds() async {
+  if (_adsStarted) return;
+  _adsStarted = true;
+  await MobileAds.instance.initialize();
+  rewardedAds = _AdMobRewarded.instance;
+  _AdMobRewarded.instance.load();
+  _Interstitials.instance.load();
+}
+
+/// Google's consent message (UMP). Shows only where required and only if a
+/// message is published in AdMob > Privacy & messaging.
+Future<void> _gatherConsent() {
+  final done = Completer<void>();
+  ConsentInformation.instance.requestConsentInfoUpdate(
+    ConsentRequestParameters(),
+    () {
+      ConsentForm.loadAndShowConsentFormIfRequired((FormError? error) {
+        if (error != null) debugPrint('Consent form: ${error.message}');
+        if (!done.isCompleted) done.complete();
+      });
+    },
+    (FormError error) {
+      debugPrint('Consent info: ${error.message}');
+      if (!done.isCompleted) done.complete();
+    },
+  );
+  return done.future;
+}
+
+/// Whether the player must be able to change their ad choice (Europe, UK).
+/// Used to show the "Ad privacy choices" button.
+Future<bool> adPrivacyOptionsRequired() async {
+  try {
+    return await ConsentInformation.instance.getPrivacyOptionsRequirementStatus() ==
+        PrivacyOptionsRequirementStatus.required;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Opens the form where the player can change their ad choice.
+Future<void> showAdPrivacyOptions() async {
+  final done = Completer<void>();
+  ConsentForm.showPrivacyOptionsForm((FormError? error) {
+    if (error != null) debugPrint('Privacy options: ${error.message}');
+    if (!done.isCompleted) done.complete();
+  });
+  await done.future;
+  try {
+    if (await ConsentInformation.instance.canRequestAds()) await _startAds();
+  } catch (_) {}
 }
 
 // ---------------------------------------------------------------------------

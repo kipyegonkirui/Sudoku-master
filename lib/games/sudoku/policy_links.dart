@@ -1,14 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'ad_service.dart';
 import 'daily_reminders.dart';
+import 'rate_prompt.dart';
 
 /// Live privacy policy page.
 const privacyPolicyUrl = 'https://jua-sudoku-policies.netlify.app/';
 
 /// Privacy section for the About screen: privacy policy and delete-my-data.
-class PolicyLinks extends StatelessWidget {
+class PolicyLinks extends StatefulWidget {
   const PolicyLinks({super.key});
+
+  @override
+  State<PolicyLinks> createState() => _PolicyLinksState();
+}
+
+class _PolicyLinksState extends State<PolicyLinks> {
+  bool _adChoices = false;
+
+  @override
+  void initState() {
+    super.initState();
+    adPrivacyOptionsRequired().then((v) {
+      if (mounted) setState(() => _adChoices = v);
+    });
+  }
 
   Future<void> _open(BuildContext context, String url) async {
     final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
@@ -77,6 +94,18 @@ class PolicyLinks extends StatelessWidget {
               label: const Text('Privacy policy'),
             ),
           ),
+          if (_adChoices) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: showAdPrivacyOptions,
+                icon: const Icon(Icons.tune_rounded),
+                label: const Text('Ad privacy choices'),
+                style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'app_progress.dart';
+import 'policy_links.dart';
+import 'rate_prompt.dart';
 import 'daily_progress.dart';
 import 'daily_calendar_screen.dart';
 import 'sudoku_engine.dart';
@@ -447,7 +449,8 @@ class AboutScreen extends StatelessWidget {
             const NeonCard(
               child: Text(
                 'Your puzzles, stats, coins and settings are stored only on this device. '
-                'The app does not collect personal data or require an account.',
+                'The app needs no account. It shows ads from Google AdMob, which use your '
+                'device\'s advertising ID. See the privacy policy below.',
                 style: TextStyle(color: Colors.white70, height: 1.4),
               ),
             ),
@@ -461,6 +464,15 @@ class AboutScreen extends StatelessWidget {
               child: Text(
                 'Support\ngtechtechnologies.ke@gmail.com',
                 style: TextStyle(color: Colors.white70, height: 1.4),
+              ),
+            ),
+            const PolicyLinks(),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => rateApp(storePage: true),
+                icon: const Icon(Icons.star_rounded),
+                label: const Text('Rate JUA Sudoku'),
               ),
             ),
           ],

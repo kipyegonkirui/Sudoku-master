@@ -18,6 +18,8 @@ dependencies:
   timezone: ^0.9.4
   flutter_timezone: ^3.0.1
   google_mobile_ads: ^9.1.0
+  in_app_review: ^2.0.10
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:
@@ -47,5 +49,4 @@ flutter:
 
   assets:
     - assets/audio/
-    - assets/theme_reference/
     - assets/images/
