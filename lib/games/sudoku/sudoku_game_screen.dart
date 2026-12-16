@@ -537,11 +537,17 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
           isDaily: _isDaily,
           unlimited: _unlimited,
         );
-        final adReady = await rewardedAds.isReady();
+        // Beating your own record pays double. (A first-ever win has no record
+        // to beat, so it pays the normal amount.)
+        final brokeRecord = newBest && before != null && reward > 0;
+        if (brokeRecord) {
+          final p = await AppProgress.load();
+          await p.addBonus(reward, 'New best time bonus (x2)');
+        }
         if (!mounted) return;
         _showEndDialog(
-          reward: reward,
-          adReady: adReady,
+          reward: brokeRecord ? reward * 2 : reward,
+          recordBonus: brokeRecord,
           title: newBest ? 'New best time!' : 'Solved!',
           message: 'Time: $time\n'
               '${newBest ? 'Your fastest ${widget.difficulty.name} win without hints.\n' : (noHints && before != null ? 'Best: ${formatPlayTime(before)}\n' : '')}'
@@ -606,10 +612,11 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
     required String title,
     required String message,
     int reward = 0,
-    bool adReady = false,
+    bool recordBonus = false,
   }) {
     var tripled = false;
     var watching = false;
+    String? adNote;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -627,7 +634,11 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
                   const Icon(Icons.monetization_on_rounded, color: Color(0xFFFFB300)),
                   const SizedBox(width: 6),
                   Text(
-                    tripled ? '+${reward * 3} coins (x3)' : '+$reward coins',
+                    tripled
+                        ? '+${reward * 3} coins (x3)'
+                        : recordBonus
+                            ? '+$reward coins (record x2)'
+                            : '+$reward coins',
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                 ],
@@ -638,7 +649,7 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
                   child: Text('Unlimited mode pays half coins. Pick 3 or 5 mistakes in Settings for full rewards.',
                       style: TextStyle(fontSize: 12)),
                 ),
-              if (adReady && !tripled) ...[
+              if (!tripled) ...[
                 const SizedBox(height: 10),
                 SizedBox(
                   width: double.infinity,
@@ -647,19 +658,36 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
                     onPressed: watching
                         ? null
                         : () async {
-                            setDialog(() => watching = true);
+                            setDialog(() {
+                              watching = true;
+                              adNote = null;
+                            });
+                            if (!await rewardedAds.isReady()) {
+                              setDialog(() {
+                                watching = false;
+                                adNote = 'No video is available right now. Try again in a moment.';
+                              });
+                              return;
+                            }
                             final earned = await rewardedAds.show();
                             if (earned) {
                               final p = await AppProgress.load();
                               await p.addBonus(reward * 2, 'Watched an ad (x3 reward)');
                               tripled = true;
+                            } else {
+                              adNote = 'Watch the whole video to get the bonus.';
                             }
                             setDialog(() => watching = false);
                           },
-                    icon: const Icon(Icons.play_circle_fill_rounded),
-                    label: Text('Watch an ad: x3 (+${reward * 2} more)'),
+                    icon: const Text('🎬', style: TextStyle(fontSize: 18)),
+                    label: Text('Watch x3 (+${reward * 2} more)'),
                   ),
                 ),
+                if (adNote != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(adNote!, style: const TextStyle(fontSize: 12)),
+                  ),
               ],
             ],
           ],
