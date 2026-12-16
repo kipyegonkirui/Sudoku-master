@@ -27,15 +27,15 @@ RewardedAdService rewardedAds = const _NoRewardedAds();
 // AdMob settings
 // ---------------------------------------------------------------------------
 
-/// Keep true until Jua Sudoku has its own AdMob app and ad units, then paste
-/// them below and set this to false. Google's test ads are safe to tap; real
-/// ads must never be tapped by you while testing (it can get the account banned).
-const bool _useTestAds = true;
+/// Debug builds (flutter run) show Google's test ads, which are safe to tap.
+/// Release builds (the Play Store bundle) show the real Jua Sudoku ads.
+/// Never tap real ads on your own phone: it can get the AdMob account banned.
+/// Note: `flutter run --release` also shows REAL ads.
+const bool _useTestAds = kDebugMode;
 
-// TODO(Jua Sudoku): create the app in AdMob, then put its ad unit IDs here.
-// The AdMob *app* ID goes in android/app/src/main/AndroidManifest.xml.
-const String _realInterstitialId = '';
-const String _realRewardedId = '';
+// Jua Sudoku's own AdMob ad units. (The AdMob app ID is in AndroidManifest.xml.)
+const String _realInterstitialId = 'ca-app-pub-9773272020433403/9124603864';
+const String _realRewardedId = 'ca-app-pub-9773272020433403/9765612597';
 
 const String _testInterstitialId = 'ca-app-pub-3940256099942544/1033173712';
 const String _testRewardedId = 'ca-app-pub-3940256099942544/5224354917';
