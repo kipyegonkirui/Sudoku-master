@@ -60,6 +60,7 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
   int? _selCol;
   int _mistakes = 0;
   int _hintsLeft = maxHints;
+  int? _coins; // null until loaded
   final Set<(int, int)> _hinted = {};
   final Set<(int, int)> _sweep = {};
   bool _won = false;
@@ -126,6 +127,7 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadTheme();
+    unawaited(_loadCoins());
     _flight.addStatusListener((status) {
       if (status == AnimationStatus.completed && mounted) {
         setState(() => _flying = false);
@@ -184,6 +186,7 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
     _selCol = null;
     _mistakes = 0;
     _hintsLeft = maxHints;
+    unawaited(_loadCoins());
     _hinted.clear();
     _sweep.clear();
     _won = false;
@@ -349,10 +352,9 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
     if (_won || _lost || _flying) return;
     final p = await AppProgress.load();
     if (!mounted) return;
+    if (mounted) setState(() => _coins = p.coins);
     if (p.coins < hintPrice) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('A hint costs $hintPrice coins and you have ${p.coins}. Win puzzles to earn more.'),
-      ));
+      await _offerAdHint(p.coins);
       return;
     }
     final ok = await _confirm(
@@ -364,6 +366,43 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
     if (!ok || !mounted) return;
     _startClock();
     if (!await p.spendCoins(hintPrice, 'Bought a hint')) return;
+    setState(() => _hintsLeft = 1);
+    unawaited(_loadCoins());
+    _hint();
+  }
+
+  Future<void> _loadCoins() async {
+    final p = await AppProgress.load();
+    if (mounted) setState(() => _coins = p.coins);
+  }
+
+  /// Not enough coins: offer a free hint for watching a short video.
+  Future<void> _offerAdHint(int coins) async {
+    final watch = await _confirm(
+      title: 'Not enough coins',
+      message: 'A hint costs $hintPrice coins and you have $coins. '
+          'Watch a short video to get a free hint, or win puzzles to earn more coins.',
+      yes: 'Watch video',
+      no: 'Not now',
+    );
+    if (!watch || !mounted) return;
+    if (!await rewardedAds.isReady()) {
+      _startClock();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('No video is available right now. Try again in a moment.'),
+      ));
+      return;
+    }
+    final earned = await rewardedAds.show();
+    if (!mounted) return;
+    _startClock();
+    if (!earned) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Watch the whole video to get the hint.'),
+      ));
+      return;
+    }
     setState(() => _hintsLeft = 1);
     _hint();
   }
@@ -837,6 +876,8 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
             ? 'Out of mistakes'
             : (_unlimited ? 'Mistakes: $_mistakes' : 'Mistakes: $_mistakes / $_maxMistakes');
     final canHint = _hintsLeft > 0 && !_won && !_lost && !_flying;
+    // Out of free hints and too poor to buy one: the button becomes "watch".
+    final needsAd = _hintsLeft == 0 && _coins != null && _coins! < hintPrice;
     final remaining = _remainingCounts();
     final canType = !_won && !_lost && !_flying;
 
@@ -924,8 +965,12 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
                     onPressed: canHint
                         ? _hint
                         : (_hintsLeft == 0 && !_won && !_lost && !_flying ? _buyHint : null),
-                    icon: const Icon(Icons.lightbulb_outline),
-                    label: Text(_hintsLeft > 0 ? 'Hint ($_hintsLeft)' : 'Hint · $hintPrice coins'),
+                    icon: Icon(needsAd ? Icons.play_circle_fill_rounded : Icons.lightbulb_outline),
+                    label: Text(_hintsLeft > 0
+                        ? 'Hint ($_hintsLeft)'
+                        : needsAd
+                            ? '🎬 Watch for hint'
+                            : 'Hint · $hintPrice coins'),
                   ),
                 ],
               ),
