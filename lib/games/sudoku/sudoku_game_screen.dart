@@ -667,16 +667,20 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
         actions: [
           TextButton(
             onPressed: () {
+              final solved = _won;
               Navigator.pop(ctx);
               Navigator.pop(context);
+              if (solved) unawaited(showAdAfterPuzzle());
             },
             child: const Text('Menu'),
           ),
           if (!_isDaily)
             FilledButton(
-              onPressed: () {
+              onPressed: () async {
+                final solved = _won;
                 Navigator.pop(ctx);
-                setState(_newGame);
+                if (solved) await showAdAfterPuzzle();
+                if (mounted) setState(_newGame);
               },
               child: const Text('New game'),
             ),

@@ -1,6 +1,9 @@
-/// Rewarded-ad seam. Today no ad network is connected, so the "Watch ad" buttons
-/// stay hidden. When AdMob approves the account, implement this with
-/// google_mobile_ads and assign it to [rewardedAds] in main().
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
+
+/// Rewarded-ad seam used by the "watch a video" buttons.
 abstract class RewardedAdService {
   /// True only when an ad is loaded and can be shown right now.
   Future<bool> isReady();
@@ -17,4 +20,187 @@ class _NoRewardedAds implements RewardedAdService {
   Future<bool> show() async => false;
 }
 
+/// The "watch a video" buttons talk to this. [initAds] swaps in the real one.
 RewardedAdService rewardedAds = const _NoRewardedAds();
+
+// ---------------------------------------------------------------------------
+// AdMob settings
+// ---------------------------------------------------------------------------
+
+/// Keep true until Jua Sudoku has its own AdMob app and ad units, then paste
+/// them below and set this to false. Google's test ads are safe to tap; real
+/// ads must never be tapped by you while testing (it can get the account banned).
+const bool _useTestAds = true;
+
+// TODO(Jua Sudoku): create the app in AdMob, then put its ad unit IDs here.
+// The AdMob *app* ID goes in android/app/src/main/AndroidManifest.xml.
+const String _realInterstitialId = '';
+const String _realRewardedId = '';
+
+const String _testInterstitialId = 'ca-app-pub-3940256099942544/1033173712';
+const String _testRewardedId = 'ca-app-pub-3940256099942544/5224354917';
+
+String get _interstitialId =>
+    _useTestAds || _realInterstitialId.isEmpty ? _testInterstitialId : _realInterstitialId;
+String get _rewardedId =>
+    _useTestAds || _realRewardedId.isEmpty ? _testRewardedId : _realRewardedId;
+
+/// A full-screen ad opens after every this-many completed puzzles...
+const int _winsPerInterstitial = 2;
+
+/// ...but never more often than this, so players are not flooded.
+const Duration _minGapBetweenInterstitials = Duration(minutes: 2);
+
+// ---------------------------------------------------------------------------
+// Starting the SDK
+// ---------------------------------------------------------------------------
+
+/// Starts AdMob and begins loading the first ads. Never throws: if ads fail the
+/// game simply carries on without them.
+Future<void> initAds() async {
+  try {
+    await MobileAds.instance.initialize();
+    rewardedAds = _AdMobRewarded.instance;
+    _AdMobRewarded.instance.load();
+    _Interstitials.instance.load();
+  } catch (e) {
+    debugPrint('Ads unavailable: $e');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Rewarded video
+// ---------------------------------------------------------------------------
+
+class _AdMobRewarded implements RewardedAdService {
+  _AdMobRewarded._();
+  static final instance = _AdMobRewarded._();
+
+  RewardedAd? _ad;
+  bool _loading = false;
+
+  void load() {
+    if (_ad != null || _loading) return;
+    _loading = true;
+    RewardedAd.load(
+      adUnitId: _rewardedId,
+      request: const AdRequest(),
+      rewardedAdLoadCallback: RewardedAdLoadCallback(
+        onAdLoaded: (ad) {
+          _loading = false;
+          _ad = ad;
+        },
+        onAdFailedToLoad: (error) {
+          _loading = false;
+          debugPrint('Rewarded ad failed to load: $error');
+        },
+      ),
+    );
+  }
+
+  @override
+  Future<bool> isReady() async {
+    if (_ad == null) load();
+    return _ad != null;
+  }
+
+  @override
+  Future<bool> show() async {
+    final ad = _ad;
+    if (ad == null) {
+      load();
+      return false;
+    }
+    _ad = null;
+    final done = Completer<bool>();
+    var earned = false;
+    ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdDismissedFullScreenContent: (ad) {
+        ad.dispose();
+        load();
+        if (!done.isCompleted) done.complete(earned);
+      },
+      onAdFailedToShowFullScreenContent: (ad, error) {
+        ad.dispose();
+        load();
+        if (!done.isCompleted) done.complete(false);
+      },
+    );
+    await ad.show(onUserEarnedReward: (_, _) => earned = true);
+    return done.future;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Full-screen ad after a finished puzzle
+// ---------------------------------------------------------------------------
+
+class _Interstitials {
+  _Interstitials._();
+  static final instance = _Interstitials._();
+
+  InterstitialAd? _ad;
+  bool _loading = false;
+  int _wins = 0;
+  DateTime? _lastShown;
+
+  void load() {
+    if (_ad != null || _loading) return;
+    _loading = true;
+    InterstitialAd.load(
+      adUnitId: _interstitialId,
+      request: const AdRequest(),
+      adLoadCallback: InterstitialAdLoadCallback(
+        onAdLoaded: (ad) {
+          _loading = false;
+          _ad = ad;
+        },
+        onAdFailedToLoad: (error) {
+          _loading = false;
+          debugPrint('Interstitial failed to load: $error');
+        },
+      ),
+    );
+  }
+
+  Future<void> afterWin() async {
+    _wins++;
+    final last = _lastShown;
+    final tooSoon = last != null && DateTime.now().difference(last) < _minGapBetweenInterstitials;
+    if (_wins < _winsPerInterstitial || tooSoon) return;
+    final ad = _ad;
+    if (ad == null) {
+      load(); // not ready yet: skip this time, try again after the next win
+      return;
+    }
+    _ad = null;
+    _wins = 0;
+    _lastShown = DateTime.now();
+    final done = Completer<void>();
+    ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdDismissedFullScreenContent: (ad) {
+        ad.dispose();
+        load();
+        if (!done.isCompleted) done.complete();
+      },
+      onAdFailedToShowFullScreenContent: (ad, error) {
+        ad.dispose();
+        load();
+        if (!done.isCompleted) done.complete();
+      },
+    );
+    await ad.show();
+    return done.future;
+  }
+}
+
+/// Call when the player leaves a puzzle they just solved. Opens a full-screen
+/// ad only every few puzzles and only if one is loaded; otherwise it returns
+/// straight away. Completes when the ad is closed.
+Future<void> showAdAfterPuzzle() async {
+  try {
+    await _Interstitials.instance.afterWin();
+  } catch (e) {
+    debugPrint('Interstitial error: $e');
+  }
+}

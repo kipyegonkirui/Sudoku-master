@@ -1,7 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'games/sudoku/ad_service.dart';
 import 'games/sudoku/sudoku_splash.dart';
 
-void main() => runApp(const SudokuApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  unawaited(initAds()); // runs in the background; the game never waits for ads
+  runApp(const SudokuApp());
+}
 
 class SudokuApp extends StatelessWidget {
   const SudokuApp({super.key});
