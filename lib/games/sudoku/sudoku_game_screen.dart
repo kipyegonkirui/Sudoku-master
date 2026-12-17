@@ -911,7 +911,7 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
         ? 'Solved!'
         : _lost
             ? 'Out of mistakes'
-            : (_unlimited ? 'Mistakes: $_mistakes' : 'Mistakes: $_mistakes / $_maxMistakes');
+            : (_unlimited ? 'Mistakes $_mistakes' : 'Mistakes $_mistakes/$_maxMistakes');
     final canHint = _hintsLeft > 0 && !_won && !_lost && !_flying;
     // Out of free hints and too poor to buy one: the button becomes "watch".
     final needsAd = _hintsLeft == 0 && _coins != null && _coins! < hintPrice;
@@ -975,41 +975,66 @@ class _SudokuGameScreenState extends State<SudokuGameScreen>
           SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Flexible(child: Text(status, style: const TextStyle(fontSize: 16), overflow: TextOverflow.ellipsis)),
-                        const SizedBox(width: 10),
-                        const Icon(Icons.timer_outlined, size: 18),
-                        const SizedBox(width: 3),
-                        ValueListenableBuilder<int>(
-                          valueListenable: _seconds,
-                          builder: (_, v, _) => Text(
-                            formatPlayTime(v),
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]),
+            // The info strip has its own solid background, so the text stays
+            // readable on every scenic theme background.
+            Container(
+              margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: _theme.header,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: DefaultTextStyle.merge(
+                style: TextStyle(color: _theme.headerText),
+                child: IconTheme(
+                  data: IconThemeData(color: _theme.headerText),
+                  child: Row(
+                    children: [
+                      // Never cut off: shrinks slightly on narrow phones instead.
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(status, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                              const SizedBox(width: 12),
+                              const Icon(Icons.timer_outlined, size: 18),
+                              const SizedBox(width: 3),
+                              ValueListenableBuilder<int>(
+                                valueListenable: _seconds,
+                                builder: (_, v, _) => Text(
+                                  formatPlayTime(v),
+                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: _theme.header,
+                          disabledBackgroundColor: Colors.white54,
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                        ),
+                        onPressed: canHint
+                            ? _hint
+                            : (_hintsLeft == 0 && !_won && !_lost && !_flying ? _buyHint : null),
+                        icon: Icon(needsAd ? Icons.play_circle_fill_rounded : Icons.lightbulb_outline, size: 18),
+                        label: Text(_hintsLeft > 0
+                            ? 'Hint ($_hintsLeft)'
+                            : needsAd
+                                ? '🎬 Watch'
+                                : 'Hint · $hintPrice'),
+                      ),
+                    ],
                   ),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(backgroundColor: _theme.accent, foregroundColor: Colors.white),
-                    onPressed: canHint
-                        ? _hint
-                        : (_hintsLeft == 0 && !_won && !_lost && !_flying ? _buyHint : null),
-                    icon: Icon(needsAd ? Icons.play_circle_fill_rounded : Icons.lightbulb_outline),
-                    label: Text(_hintsLeft > 0
-                        ? 'Hint ($_hintsLeft)'
-                        : needsAd
-                            ? '🎬 Watch for hint'
-                            : 'Hint · $hintPrice coins'),
-                  ),
-                ],
+                ),
               ),
             ),
             AspectRatio(
