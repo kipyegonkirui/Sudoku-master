@@ -70,6 +70,8 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+            // Keep rules for code that is created by reflection (see the file).
+            proguardFiles("proguard-rules.pro")
         }
     }
 }
